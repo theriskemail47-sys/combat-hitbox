@@ -1,4 +1,4 @@
-use mod_api::{ClientHost, Hooks, RenderLevelStageEvent};
+use mod_api::{ClientHost, Hooks, RenderLevelStageEvent, WorldQuad};
 
 #[derive(Default)]
 struct CombatHitbox;
@@ -9,19 +9,44 @@ impl Hooks for CombatHitbox {
         let Some(player) = host.player() else { return };
         let Some(level) = host.level() else { return };
 
-        let eye = player.eye_position(host);
-        let look = player.view_vector(host);
+        let Some(eye) = player.eye_position(host) else { return };
+        let yaw = f64::from(player.yaw(host).unwrap_or(0.0)).to_radians();
+        let pitch = f64::from(player.pitch(host).unwrap_or(0.0)).to_radians();
+        let look = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ];
         let reach = 3.0_f64;
 
-        for target in level.players(host) {
-            if target.uuid(host) == player.uuid(host) {
+        let mut quads = Vec::new();
+        for target in level.online_players(host) {
+            if target.uuid() == player.uuid() {
                 continue;
             }
             let Some(bb) = target.bounding_box(host) else { continue };
             let in_reach = ray_hits_box(eye, look, bb, reach);
-            let color = if in_reach { 0xFFFF0000 } else { 0xFFFFFFFF };
-            event.draw.draw_box(bb, color);
+            let color = if in_reach { 0x55FF0000 } else { 0x22FFFFFF };
+            push_box_quads(&mut quads, bb, color);
         }
+        if !quads.is_empty() {
+            event.draw.quads(&quads);
+        }
+    }
+}
+
+fn push_box_quads(out: &mut Vec<WorldQuad>, bb: [[f64; 3]; 2], color: u32) {
+    let [min, max] = bb;
+    let [x0, y0, z0] = [min[0] as f32, min[1] as f32, min[2] as f32];
+    let [x1, y1, z1] = [max[0] as f32, max[1] as f32, max[2] as f32];
+    let faces = [
+        [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]],
+        [[x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]],
+        [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]],
+        [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]],
+    ];
+    for positions in faces {
+        out.push(WorldQuad { positions, color });
     }
 }
 
