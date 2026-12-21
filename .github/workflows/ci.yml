@@ -34,4 +34,10 @@ jobs:
       - name: Build and verify .hmod package
         run: |
           cargo horizon-mod build
-          cargo horizon-mod check target/horizon-mod/veinminer.hmod
+          cargo horizon-mod check target/horizon-mod/combat_hitbox.hmod
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: combat_hitbox
+          path: target/horizon-mod/combat_hitbox.hmod
+
