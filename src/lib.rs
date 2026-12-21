@@ -1,4 +1,4 @@
-use mod_api::{ClientHost, Hooks, RenderLevelStageEvent, WorldQuad};
+use mod_api::{ClientHost, Hooks, RenderLevelStageEvent, WorldDepth, WorldQuad};
 
 #[derive(Default)]
 struct CombatHitbox;
@@ -6,12 +6,20 @@ struct CombatHitbox;
 #[mod_api::horizon_mod]
 impl Hooks for CombatHitbox {
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
-        let Some(player) = host.player() else { return };
-        let Some(level) = host.level() else { return };
+        let Some(player) = host.local_player() else {
+            return;
+        };
+        let Some(level) = player.level(host) else {
+            return;
+        };
+        let player_entity = player.entity();
 
-        let Some(eye) = player.eye_position(host) else { return };
-        let yaw = f64::from(player.yaw(host).unwrap_or(0.0)).to_radians();
-        let pitch = f64::from(player.pitch(host).unwrap_or(0.0)).to_radians();
+        let Some(eye) = player_entity.eye_position(host) else {
+            return;
+        };
+        let [yaw, pitch] = player_entity.rotation(host).unwrap_or([0.0, 0.0]);
+        let yaw = f64::from(yaw).to_radians();
+        let pitch = f64::from(pitch).to_radians();
         let look = [
             -yaw.sin() * pitch.cos(),
             -pitch.sin(),
@@ -20,33 +28,38 @@ impl Hooks for CombatHitbox {
         let reach = 3.0_f64;
 
         let mut quads = Vec::new();
-        for target in level.online_players(host) {
+        let Some(targets) = level.online_players(host) else {
+            return;
+        };
+        for target in targets {
             if target.uuid() == player.uuid() {
                 continue;
             }
-            let Some(bb) = target.bounding_box(host) else { continue };
+            let Some(bb) = target.entity().bounding_box(host) else {
+                continue;
+            };
             let in_reach = ray_hits_box(eye, look, bb, reach);
             let color = if in_reach { 0x55FF0000 } else { 0x22FFFFFF };
             push_box_quads(&mut quads, bb, color);
         }
         if !quads.is_empty() {
-            event.draw.quads(&quads);
+            let _ = event.draw.quads(&quads);
         }
     }
 }
 
 fn push_box_quads(out: &mut Vec<WorldQuad>, bb: [[f64; 3]; 2], color: u32) {
     let [min, max] = bb;
-    let [x0, y0, z0] = [min[0] as f32, min[1] as f32, min[2] as f32];
-    let [x1, y1, z1] = [max[0] as f32, max[1] as f32, max[2] as f32];
+    let [x0, y0, z0] = [min[0], min[1], min[2]];
+    let [x1, y1, z1] = [max[0], max[1], max[2]];
     let faces = [
         [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]],
         [[x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]],
         [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]],
         [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]],
     ];
-    for positions in faces {
-        out.push(WorldQuad { positions, color });
+    for corners in faces {
+        out.push(WorldQuad::new(corners, color, WorldDepth::ThroughWalls));
     }
 }
 
